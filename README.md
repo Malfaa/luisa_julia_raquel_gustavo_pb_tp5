@@ -1,8 +1,8 @@
-# TP4 — Análise e Segurança de Agentes de IA
+# TP5 — Análise e Segurança de Agentes de IA
 
 Projeto de Bloco: Análise e Segurança de Agentes de IA.
 
-Este repositório contém a quarta entrega do projeto, desenvolvida a partir do TP3 utilizando o **Customer Support Ticket Dataset**. Nesta etapa foram adicionados o classificador de intenções otimizado com `GridSearchCV`, a exportação dos artefatos de ML para integração com a API FastAPI e o agente autônomo, além da estruturação do repositório para o log parcial de pentest adversarial.
+Este repositório contém a quinta entrega do projeto (TP5), desenvolvida de forma incremental a partir do TP4 (que consolidou o TP3 com o **Customer Support Ticket Dataset**, o classificador de intenções otimizado com `GridSearchCV`, a rota `POST /classify`, o agente inicial e o pentest). No TP5, evoluímos o agente de IA com ferramentas tipadas, persistência de memória em SQLite e demais exercícios da etapa.
 
 ## Objetivo
 
@@ -197,6 +197,19 @@ Exemplo de execução (saída completa em `fastapi/agente/demo_conversa.md`):
 
 **Limitação:** a demonstração valida a integração (agente → ferramenta → `POST /classify` com JWT → modelo). As intenções previstas nem sempre fazem sentido porque o desempenho do classificador, medido no notebook, é próximo do acaso (acurácia de cerca de 21% e ROC-AUC OvR de cerca de 0,50 no conjunto de teste, para 5 classes).
 
+### Evolução do Agente no TP5 (Exercício 1 e `SQLiteSession`)
+
+No módulo `fastapi/agente/agente.py` (com suporte HTTP em `fastapi/agente/cliente_classify.py`), foram adicionados os recursos da primeira parte do TP5:
+
+- **Nova `@function_tool` `buscar_predicao`:** recebe entrada validada pelo modelo Pydantic `ConsultaPredicaoInput(BaseModel)` (`prediction_id: int` com `gt=0` e `ConfigDict(extra="forbid")`), reutiliza a autenticação JWT de `POST /auth/token` e consulta `GET /predict/{prediction_id}` via `requests.get(..., timeout=10)`. Trata explicitamente os retornos `200`, `404` (não encontrada/outro usuário), `403` (acesso negado/BOLA), `401` (falha de autenticação, com tentativa de renovação do token) e `requests.RequestException`.
+- **Memória persistente com `SQLiteSession`:** utiliza `SQLiteSession` (`agents`) apontando para um banco SQLite dedicado em `fastapi/agente/agent_sessions.db` (isolado de `fastapi/database.db` e ignorado no `.gitignore`). A função `executar_demo_persistencia()` demonstra a continuidade de contexto entre duas instâncias distintas (`session_1` com 2 turnos e `session_2` retomando a conversa) usando o mesmo `session_id="demo_tp5_persistencia"` e o mesmo `db_path` via `Runner.run_sync`.
+
+Para executar a demonstração de persistência do TP5 (com a API rodando em `http://localhost:8000` e as variáveis `GROQ_API_KEY`, `AGENTE_USUARIO` e `AGENTE_SENHA` definidas), a partir da pasta `fastapi/`:
+
+```bash
+python -m agente.agente
+```
+
 ## Testes automatizados
 
 Os testes estão localizados em `tests/` e utilizam `pytest` e o `TestClient` do FastAPI.
@@ -251,13 +264,14 @@ A URL gerada no TP3 está registrada em `others/planejamento.md`.
 
 ## Repositório
 
-https://github.com/Malfaa/luisa_julia_raquel_gustavo_pb_tp4
+https://github.com/Malfaa/luisa_julia_raquel_gustavo_pb_tp5
 
 ## Declaração de Uso de IA
 
-Em conformidade com as diretrizes do projeto, declaramos explicitamente o uso de ferramentas de IA como apoio técnico nas atividades do TP4:
+Em conformidade com as diretrizes do projeto, declaramos explicitamente o uso de ferramentas de IA como apoio técnico nas atividades do projeto:
 
-### Etapa de ML e EDA (Tarefas 1 e 3)
+
+### Etapa de ML e EDA (TP4 — Tarefas 1 e 3)
 Uso da ferramenta de IA **Gemini (Google)** como apoio técnico nas seguintes atividades:
 - Estruturação do pipeline de classificação multiclasse em `scikit-learn` (`CountVectorizer` + `LogisticRegression`);
 - Configuração da busca de hiperparâmetros com `GridSearchCV` e validação cruzada estratificada (`StratifiedKFold`);
@@ -268,6 +282,13 @@ Todo o código, os experimentos e os artefatos serializados (`.joblib`) foram va
 
 ### Etapa de API e agente (Tarefas 2 e 4)
 Uso da ferramenta de IA **Claude (Anthropic)** como apoio técnico no desenvolvimento da rota `POST /classify`, e dos testes automatizados dessas partes.
+
+### TP5 — Agente de IA (Exercício 1 e `SQLiteSession`)
+Uso da ferramenta de IA **Gemini (Google)** como apoio técnico nas seguintes atividades:
+- Implementação do modelo Pydantic `ConsultaPredicaoInput` e da ferramenta `@function_tool` `buscar_predicao` com consumo autenticado via `requests.get()` em `GET /predict/{id}` e tratamento dos códigos HTTP (`200`, `404`, `403`, `401` e `RequestException`);
+- Integração de memória persistente com `SQLiteSession` em banco dedicado (`fastapi/agente/agent_sessions.db`) e demonstração entre sessões distintas via `Runner.run_sync`;
+- Validação automatizada (Pydantic, integração real com a API FastAPI, `SQLiteSession` e `pytest`) e atualização incremental da documentação.
+
 
 ## Integrantes
 
