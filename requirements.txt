@@ -10,6 +10,8 @@ joblib
 
 # API e Persistência
 fastapi[standard]
+opentelemetry-api<1.46.0
+opentelemetry-sdk<1.46.0
 python-multipart
 pyjwt
 sqlmodel
@@ -21,5 +23,6 @@ slowapi
 pytest
 
 # AGENTE
-openai-agents
+openai-agents>=0.2.0
+pydantic
 requests

@@ -14,6 +14,10 @@ __pycache__/
 # Segredos / ambiente
 .env
 
+# Sessões SQLite temporárias do agente (isoladas de fastapi/database.db)
+fastapi/agente/agent_sessions.db
+fastapi/agente/agent_sessions.db-*
+
 # Sistema
 .DS_Store
 Thumbs.db
