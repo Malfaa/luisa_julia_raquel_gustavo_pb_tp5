@@ -25,8 +25,11 @@ Consolidar a análise estatística dos TPs anteriores com a implementação e ot
 │   ├── agente/
 │   │   ├── agente.py
 │   │   ├── cliente_classify.py
+│   │   ├── comparativo_ex2.md
 │   │   ├── comparativo_ex2.py
-│   │   └── demo_conversa.py
+│   │   ├── demo_conversa.md
+│   │   ├── demo_conversa.py
+│   │   └── demo_persistencia.md
 │   ├── routes/
 │   ├── models/
 │   │   ├── intent_classifier.joblib
@@ -210,6 +213,8 @@ Para executar a demonstração de persistência do TP5 (com a API rodando em `ht
 ```bash
 python -m agente.agente
 ```
+
+Saída completa da demonstração (logs da API e retomada entre sessões): `fastapi/agente/demo_persistencia.md`.
 
 ### Controle de comportamento do agente (TP5 — Exercício 2)
 
