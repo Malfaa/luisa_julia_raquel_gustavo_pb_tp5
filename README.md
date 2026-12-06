@@ -25,6 +25,7 @@ Consolidar a análise estatística dos TPs anteriores com a implementação e ot
 │   ├── agente/
 │   │   ├── agente.py
 │   │   ├── cliente_classify.py
+│   │   ├── comparativo_ex2.py
 │   │   └── demo_conversa.py
 │   ├── routes/
 │   ├── models/
@@ -167,7 +168,7 @@ O corpo aceita só o campo `message` (1 a 1000 caracteres, sem contar espaços d
 
 O código está em `fastapi/agente/`:
 
-- `agente.py`: `Agent` com system prompt de atendimento ao cliente, a `@function_tool` `classificar_intencao` e a função `responder`, que roda cada turno com `Runner.run`. O agente usa `tool_use_behavior="stop_on_first_tool"` e `ModelSettings(tool_choice="classificar_intencao")`, então toda mensagem passa pelo classificador e a resposta é a saída da ferramenta, sem o LLM reescrever.
+- `agente.py`: `Agent` com system prompt de atendimento ao cliente, a `@function_tool` `classificar_intencao` e a função `responder`, que roda cada turno com `Runner.run`. No TP4 o agente usava `tool_use_behavior="stop_on_first_tool"` e `ModelSettings(tool_choice="classificar_intencao")`, então toda mensagem passava pelo classificador e a resposta era a saída da ferramenta, sem o LLM reescrever. No TP5 essas duas travas viraram parâmetros opcionais de `configurar_agente()` (veja o Exercício 2 abaixo).
 - `cliente_classify.py`: faz o login em `/auth/token` e chama `POST /classify` com o JWT (a ferramenta só consome o endpoint, não acessa o modelo direto).
 - `demo_conversa.py`: conversa de 3 turnos, salva em `fastapi/agente/demo_conversa.md`.
 
@@ -210,11 +211,51 @@ Para executar a demonstração de persistência do TP5 (com a API rodando em `ht
 python -m agente.agente
 ```
 
+### Controle de comportamento do agente (TP5 — Exercício 2)
+
+`configurar_agente()` recebe dois parâmetros opcionais, que são as "travas" do agente:
+
+```python
+configurar_agente(tool_use_behavior="run_llm_again", tool_choice=None)  # padrão: sem travas
+configurar_agente(tool_use_behavior="stop_on_first_tool")
+configurar_agente(tool_choice="classificar_intencao")
+configurar_agente_classificador()  # as duas travas juntas: toda mensagem é só classificada
+```
+
+O padrão é **sem travas**, porque a demonstração de memória persistente (`executar_demo_persistencia`) precisa que o LLM possa chamar `buscar_predicao` e depois responder usando o histórico da sessão. As travas só valem quando pedidas explicitamente, sem alterar esse padrão. `configurar_agente_classificador()` é o agente do Exercício 2 já configurado com as duas travas, para o fluxo em que só interessa a classificação da mensagem.
+
+- **`tool_use_behavior`** define o que acontece depois que uma ferramenta roda. Com `"run_llm_again"` (padrão do SDK) o resultado volta para o LLM, que escreve a resposta. Com `"stop_on_first_tool"` o resultado da primeira ferramenta já é a resposta final e o ciclo termina.
+- **`tool_choice`** define se o LLM pode escolher. Com `None` (`auto`) ele decide se chama alguma ferramenta e qual. Com o nome de uma ferramenta, a primeira chamada ao modelo é obrigada a usá-la. Depois que a ferramenta roda o SDK volta o `tool_choice` para `auto` (`reset_tool_choice=True`, padrão), para o agente não entrar em loop chamando a mesma ferramenta.
+
+**Comparação do comportamento:**
+
+| Configuração | Quem escreve a resposta | Chamadas ao LLM numa pergunta que usa ferramenta | `buscar_predicao` pode ser usada? |
+| :--- | :--- | :---: | :--- |
+| A — sem travas (padrão) | O LLM, a partir do resultado da ferramenta | 2 | Sim, o LLM escolhe |
+| B — `stop_on_first_tool` | A própria ferramenta (saída crua) | 1 | Sim, se o LLM a escolher |
+| C — `tool_choice="classificar_intencao"` | O LLM, depois da ferramenta forçada | 2 | Não: o Groq recusa a chamada (erro 400) |
+| D — B + C | A ferramenta `classificar_intencao` | 1 | Não: o Groq recusa a chamada (erro 400) |
+
+O que aconteceu na execução real com o Groq (`openai/gpt-oss-20b`), registrada em `fastapi/agente/comparativo_ex2.md`:
+
+- **Sem travas (A):** o LLM escolheu a ferramenta esperada nos pedidos de classificação e de consulta e escreveu a resposta em linguagem natural a partir do resultado. Pediu o número do pedido para o reembolso e montou uma resposta formatada com os dados da predição de ID 3. Como é o LLM quem decide, o comportamento não é fixo: ele classificou até a saudação "Olá, tudo bem?", e no cenário B a mesma saudação foi respondida sem ferramenta. É o modo mais flexível e o necessário para a memória entre sessões. O custo é uma chamada extra ao modelo por ferramenta usada e uma resposta que muda de uma execução para outra.
+- **Só `stop_on_first_tool` (B):** a resposta é exatamente o que a ferramenta devolveu: `Intenção: Technical issue (probabilidade: 0.48)` para a classificação e o dicionário cru da API para `buscar_predicao`. Foi 1 chamada ao LLM em vez de 2, e o texto não varia. Em compensação, o cliente não recebe uma resposta conversacional. O ciclo só para depois que uma ferramenta roda, então, quando o LLM não chamou ferramenta (a saudação), a resposta foi o texto do próprio LLM.
+- **Só `tool_choice` (C):** com o pedido de classificação, funcionou e o LLM ainda escreveu a resposta. Com o pedido de consulta da predição de ID 3, o LLM tentou chamar `buscar_predicao` e o Groq devolveu `400 BadRequestError` ("attempted to call tool 'buscar_predicao' which does not match request.tool_choice"). Ou seja, a trava não redirecionou o pedido para a classificação: o agente deixou de conseguir responder à consulta. Na saudação, o LLM chamou `classificar_intencao`.
+- **As duas (D):** é o modo determinístico do TP4. A classificação devolveu só a saída da ferramenta, em 1 chamada. Mas a consulta da predição deu o mesmo erro 400 do cenário C, e a saudação também falhou (`Tool choice is required, but model did not call a tool`). Nas linhas com erro da tabela, "0 chamadas" quer dizer que a chamada ao modelo foi recusada e não gerou resposta. Isso mostra por que as travas saíram do padrão quando entraram a nova ferramenta e a `SQLiteSession`: com elas o agente não consegue usar `buscar_predicao` nem conversar.
+
+Para ver os quatro cenários rodando com as mesmas três perguntas (classificar, consultar a predição 3 e conversar), com a API no ar e as variáveis de ambiente definidas, a partir de `fastapi/`:
+
+```bash
+python -m agente.comparativo_ex2
+```
+
+O script imprime o resultado de cada caso e salva a tabela completa em `fastapi/agente/comparativo_ex2.md`, com as ferramentas chamadas, o número de chamadas ao LLM e a saída final de cada execução. Os testes `tests/test_agente_travas.py` confirmam o funcionamento das duas configurações sem acessar a internet, usando um LLM simulado.
+
 ## Testes automatizados
 
 Os testes estão localizados em `tests/` e utilizam `pytest` e o `TestClient` do FastAPI.
 
-A suíte cobre cenários de autenticação, autorização/BOLA, validação de entrada, rate limiting e acesso a rotas protegidas, além da rota `POST /classify` (JWT, formato da resposta e validação do corpo) e do cliente que o agente usa para chamá-la (sem usar a API do Groq).
+A suíte cobre cenários de autenticação, autorização/BOLA, validação de entrada, rate limiting e acesso a rotas protegidas, além da rota `POST /classify` (JWT, formato da resposta e validação do corpo), do cliente que o agente usa para chamá-la e do comportamento de `tool_use_behavior` e `tool_choice` do agente (`tests/test_agente_travas.py`). Nenhum teste usa a API do Groq.
 
 Para executar:
 
@@ -289,6 +330,9 @@ Uso da ferramenta de IA **Gemini (Google)** como apoio técnico nas seguintes at
 - Integração de memória persistente com `SQLiteSession` em banco dedicado (`fastapi/agente/agent_sessions.db`) e demonstração entre sessões distintas via `Runner.run_sync`;
 - Validação automatizada (Pydantic, integração real com a API FastAPI, `SQLiteSession` e `pytest`) e atualização incremental da documentação.
 
+
+### TP5 — Agente de IA (Exercício 2)
+Uso da ferramenta de IA **Claude (Anthropic)** como apoio técnico na parametrização de `tool_use_behavior` e `tool_choice` do agente, no script comparativo `comparativo_ex2.py`, no texto comparativo e nos testes automatizados dessas partes.
 
 ## Integrantes
 
