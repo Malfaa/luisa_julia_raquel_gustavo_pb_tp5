@@ -4,6 +4,7 @@ from pathlib import Path
 import requests
 from agents import (
     Agent,
+    ModelSettings,
     OpenAIChatCompletionsModel,
     Runner,
     SQLiteSession,
@@ -79,7 +80,25 @@ def buscar_predicao(dados: ConsultaPredicaoInput) -> dict:
     return buscar_predicao_por_id(dados)
 
 
-def configurar_agente(base_url: str = BASE_URL_GROQ) -> Agent:
+def configurar_agente(
+    base_url: str = BASE_URL_GROQ,
+    tool_use_behavior: str = "run_llm_again",
+    tool_choice: str | None = None,
+) -> Agent:
+    """Monta o agente. Os dois últimos parâmetros são as "travas" do Exercício 2.
+
+    Os valores padrão deixam o agente sem travas, que é o que a demonstração de
+    persistência (`executar_demo_persistencia`) precisa para poder chamar
+    `buscar_predicao` e depois responder usando a memória da sessão.
+
+    Args:
+        base_url: endereço da API compatível com OpenAI (Groq por padrão).
+        tool_use_behavior: `"run_llm_again"` (padrão: o resultado da ferramenta volta
+            para o LLM, que escreve a resposta) ou `"stop_on_first_tool"` (o resultado
+            da primeira ferramenta já é a resposta final e o ciclo termina).
+        tool_choice: nome de uma ferramenta para obrigar o LLM a chamá-la na primeira
+            chamada ao modelo. `None` deixa o LLM decidir (`auto`).
+    """
     client = AsyncOpenAI(
         api_key=os.environ["GROQ_API_KEY"],  # a chave fica só na variável de ambiente
         base_url=base_url,
@@ -92,6 +111,24 @@ def configurar_agente(base_url: str = BASE_URL_GROQ) -> Agent:
         model=model,
         instructions=instructions,
         tools=[classificar_intencao, buscar_predicao],
+        tool_use_behavior=tool_use_behavior,
+        model_settings=ModelSettings(tool_choice=tool_choice),
+    )
+
+
+def configurar_agente_classificador(base_url: str = BASE_URL_GROQ) -> Agent:
+    """Agente do Exercício 2: toda mensagem vai para o classificador e o ciclo termina nele.
+
+    Usa as duas travas juntas: `tool_choice` obriga a chamar `classificar_intencao` e
+    `stop_on_first_tool` devolve a saída dela direto, sem o LLM reescrever, então a
+    resposta é determinística. Como força a classificação, esse agente não serve para
+    consultar predições nem para conversar (veja o comparativo no README); para isso
+    use `configurar_agente()`.
+    """
+    return configurar_agente(
+        base_url,
+        tool_use_behavior="stop_on_first_tool",
+        tool_choice="classificar_intencao",
     )
 
 
