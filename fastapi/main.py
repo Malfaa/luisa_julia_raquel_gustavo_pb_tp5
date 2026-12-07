@@ -23,13 +23,15 @@ app = FastAPI(
 app.state.limiter = limiter
 app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 
+# CORS com allowlist explícita de origens.
+app.add_middleware(CORSMiddleware, **CONFIG_CORS)
+
 # Headers de segurança HTTP em todas as respostas (HSTS, X-Frame-Options,
 # X-Content-Type-Options e Content-Security-Policy).
+# [CORREÇÃO TP2/Q5]: adicionado DEPOIS do CORS para ficar como middleware mais
+# externo. O CORSMiddleware responde o preflight (OPTIONS) sozinho; estando por
+# dentro, o preflight saía sem os headers de segurança.
 app.middleware("http")(adicionar_headers_seguranca)
-
-# CORS com allowlist explícita de origens. Adicionado por último para ficar como
-# middleware mais externo e responder corretamente ao preflight (OPTIONS).
-app.add_middleware(CORSMiddleware, **CONFIG_CORS)
 
 app.include_router(auth_router)
 app.include_router(health_router)

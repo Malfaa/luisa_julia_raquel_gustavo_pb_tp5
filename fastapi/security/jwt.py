@@ -5,10 +5,14 @@ from fastapi import Depends, HTTPException
 from fastapi.security import OAuth2PasswordBearer
 import os
 
-SECRET_KEY = os.getenv(
-    "CHAVE_SECRETA",
-    "chave_secreta_dev_com_mais_de_32_caracteres",
-)
+# [CORREÇÃO TP2/Q4]: o segredo não tem valor padrão no código. Se CHAVE_SECRETA não
+# estiver definida (ou for curta), a API se recusa a subir, em vez de assinar tokens
+# com uma chave conhecida.
+SECRET_KEY = os.getenv("CHAVE_SECRETA")
+if not SECRET_KEY or len(SECRET_KEY) < 32:
+    raise RuntimeError(
+        "Defina a variável de ambiente CHAVE_SECRETA com pelo menos 32 caracteres aleatórios"
+    )
 ALGORITHM = "HS256"
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/auth/token")
@@ -54,4 +58,4 @@ def validar_token_jwt(token: str = Depends(oauth2_scheme)):
         return username
 
     except InvalidTokenError:
-        raise erro
+        raise erro

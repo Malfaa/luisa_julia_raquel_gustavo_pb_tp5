@@ -1,3 +1,4 @@
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -5,6 +6,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
+
+# chave só para os testes: a API recusa subir sem CHAVE_SECRETA
+os.environ.setdefault("CHAVE_SECRETA", "chave-somente-para-testes-automatizados-0123456789")
 
 # permite importar o código da pasta fastapi/
 FASTAPI_DIR = Path(__file__).resolve().parents[1] / "fastapi"
