@@ -58,4 +58,4 @@ def validar_token_jwt(token: str = Depends(oauth2_scheme)):
         return username
 
     except InvalidTokenError:
-        raise erro
+        raise erro
