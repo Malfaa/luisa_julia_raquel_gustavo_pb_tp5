@@ -4,7 +4,8 @@ from pydantic import BaseModel, ConfigDict, Field
 class PredictRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    message: str
+    # [CORREÇÃO TP2/Q3]: rejeita mensagens vazias e entradas excessivamente grandes
+    message: str = Field(min_length=1, max_length=2000)
 
 
 class PredictResponse(BaseModel):

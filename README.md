@@ -114,6 +114,22 @@ No mesmo notebook (`eda/eda_tp3.ipynb`), a seção **2. TP4 — Classificador de
 
 ## API
 
+A API assina os tokens JWT com a variável de ambiente `CHAVE_SECRETA` e **não sobe sem ela**. Gere um valor aleatório e defina-o antes de iniciar (nunca coloque a chave no código nem no repositório):
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+```powershell
+# Windows (PowerShell)
+$env:CHAVE_SECRETA="valor-gerado-acima"
+```
+
+```bash
+# Linux/macOS
+export CHAVE_SECRETA="valor-gerado-acima"
+```
+
 A partir da pasta `fastapi/`:
 
 ```bash
@@ -260,7 +276,7 @@ O script imprime o resultado de cada caso e salva a tabela completa em `fastapi/
 
 Os testes estão localizados em `tests/` e utilizam `pytest` e o `TestClient` do FastAPI.
 
-A suíte cobre cenários de autenticação, autorização/BOLA, validação de entrada, rate limiting e acesso a rotas protegidas, além da rota `POST /classify` (JWT, formato da resposta e validação do corpo), do cliente que o agente usa para chamá-la e do comportamento de `tool_use_behavior` e `tool_choice` do agente (`tests/test_agente_travas.py`). Nenhum teste usa a API do Groq.
+A suíte cobre cenários de autenticação, autorização/BOLA, validação de entrada, rate limiting e acesso a rotas protegidas, além da rota `POST /classify` (JWT, formato da resposta e validação do corpo), do cliente que o agente usa para chamá-la e do comportamento de `tool_use_behavior` e `tool_choice` do agente (`tests/test_agente_travas.py`). Os testes de `tests/test_correcoes_feedback.py` cobrem as correções do feedback do TP2 (limite de tamanho do `message`, segredo JWT obrigatório e headers de segurança no preflight CORS). Nenhum teste usa a API do Groq. O `conftest.py` define uma `CHAVE_SECRETA` própria para os testes.
 
 Para executar:
 
