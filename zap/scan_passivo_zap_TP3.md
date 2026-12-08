@@ -1,37 +1,38 @@
 # Análise do Scan Passivo com OWASP ZAP (TP3)
 
-Foi realizado um scan passivo final com OWASP ZAP contra a API executada localmente em `http://127.0.0.1:8000`.
+Foi realizada uma auditoria passiva inicial com OWASP ZAP contra a API em `http://127.0.0.1:8000` (identificando **1 finding High** e **4 findings Medium** na aplicação) e, após a implementação integral das correções em `fastapi/security/headers.py` e `fastapi/main.py`, uma **reauditoria final com OWASP ZAP 2.17.0** em **07/12/2026 (23:50:55)** sobre HTTPS via Cloudflare Tunnel (`https://generator-flyer-northern-psychological.trycloudflare.com`), cobrindo 9 endpoints da API (`/docs`, `/docs/swagger-init.js`, `/openapi.json`, `/auth/token`, `/health`, `/predict`, `/predict/{id}` e `/classify`).
 
-Durante a navegação, o navegador utilizado pelo ZAP também gerou requisições para serviços externos, como Microsoft Edge, Bing, jsDelivr e outros domínios. Por esse motivo, os alertas foram analisados individualmente e foram considerados abaixo os 5 findings Medium ou High identificados na auditoria inicial relacionados diretamente à aplicação, juntamente com as correções aplicadas em `headers.py` e o resultado da reauditoria.
+No relatório final (`zap/zap-report.html`), filtrado exclusivamente para o domínio da API (excluindo domínios de terceiros como o CDN jsDelivr), todos os findings de severidade **High**, **Medium** e **Low** foram eliminados (**0 High, 0 Medium, 0 Low e 8 Informational**).
 
-## 1. Credenciais de Autenticação Capturadas
+---
 
-**Finding:** Credenciais de Autenticação Capturadas
+## 1. Authentication Credentials Captured
+
+**Finding:** Authentication Credentials Captured
 
 **Severidade:** High
 
 **Confiança:** Medium
 
-**URL afetada:** `http://127.0.0.1:8000/auth/token`
+**URL afetada (auditoria inicial):** `http://127.0.0.1:8000/auth/token`
 
 **O que foi detectado:**  
-O ZAP identificou o envio de usuário e senha pelo endpoint de autenticação através de uma conexão HTTP.
+Na auditoria inicial, o ZAP identificou o envio das credenciais (`username` e `password`) em texto claro via HTTP, agravado pelo cabeçalho `Authorization: Basic Og==` enviado automaticamente pelo cliente Swagger UI na requisição `POST /auth/token`.
 
 **Por que é um problema:**  
-Como HTTP não oferece criptografia durante o transporte, um atacante com acesso ao tráfego da rede poderia interceptar as credenciais enviadas para o endpoint de autenticação.
+A transmissão de credenciais sem criptografia TLS expõe usuário e senha a ataques de interceptação (Man-in-the-Middle / eavesdropping) na rede, violando os controles OWASP A02/A04 (Cryptographic Failures) e A07 (Authentication Failures) — CWE-287.
 
 **Correção realizada:**  
-No arquivo `headers.py` (indicado com comentário `[CORREÇÃO ZAP]`), foi adicionado o cabeçalho `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload` (HSTS) no dicionário `HEADERS_SEGURANCA`. Além disso, para acesso externo e homologação, a API foi disponibilizada com conexão HTTPS através do Cloudflare Tunnel (`https://calibration-ban-winston-subsequently.trycloudflare.com`).
+- Em `fastapi/security/headers.py` (marcado com `[CORREÇÃO ZAP]`): configurado o cabeçalho `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload` (HSTS) em todas as respostas.
+- Em `fastapi/main.py` (marcado com `[CORREÇÃO ZAP]`): adicionado `HTTPSRedirectMiddleware` ativável por variável de ambiente (`EXIGIR_HTTPS=true`) e incluído `requestInterceptor` na inicialização do Swagger UI (`/docs/swagger-init.js`) para remover o cabeçalho indevido `Authorization: Basic` nas chamadas a `/auth/token`, mantendo apenas o fluxo OAuth2 Password no corpo da requisição.
+- Ambiente de auditoria executado sobre **HTTPS/TLS** via Cloudflare Tunnel (`https://generator-flyer-northern-psychological.trycloudflare.com`).
 
-**Validação:**  
-Na reauditoria, confirmou-se que o cabeçalho HSTS está ativo nas respostas da API. O alerta permanece no relatório local apenas porque o scan foi executado contra `http://127.0.0.1:8000` (sem TLS local). Através da URL HTTPS do Cloudflare Tunnel, o tráfego é criptografado por TLS, eliminando a exposição das credenciais em trânsito.
-
-**Risco aceito:**  
-O risco de uso de HTTP foi aceito exclusivamente para a execução em `localhost` durante o desenvolvimento, onde o tráfego não sai da máquina local. Em qualquer exposição externa, o acesso ocorre via HTTPS.
+**Evidência de eliminação (Validação):**  
+No relatório final `zap/zap-report.html`, o alerta **Authentication Credentials Captured** foi completamente eliminado (**0 ocorrências**). A captura da requisição `POST https://generator-flyer-northern-psychological.trycloudflare.com/auth/token` confirma transporte HTTPS, ausência do cabeçalho `Authorization: Basic` e presença de `Strict-Transport-Security: max-age=31536000; includeSubDomains; preload` na resposta. O comportamento do interceptor também é validado pelo teste automatizado `test_docs_swagger_init_js_disponivel_e_remove_basic_auth` em `tests/test_correcoes_feedback.py`.
 
 ---
 
-## 2. CSP - Failure to Define Directive with No Fallback
+## 2. CSP: Failure to Define Directive with No Fallback
 
 **Finding:** CSP: Failure to Define Directive with No Fallback
 
@@ -39,26 +40,23 @@ O risco de uso de HTTP foi aceito exclusivamente para a execução em `localhost
 
 **Confiança:** High
 
-**URL afetada:** `http://127.0.0.1:8000/docs`
+**URL afetada (auditoria inicial):** `http://127.0.0.1:8000/docs`
 
 **O que foi detectado:**  
-Na auditoria inicial, o ZAP identificou que a política Content-Security-Policy configurada pela aplicação não definia explicitamente a diretiva `form-action`, que não utiliza `default-src` como fallback.
+O ZAP identificou que o cabeçalho `Content-Security-Policy` não definia explicitamente diretivas que não herdam fallback de `default-src` (`form-action`, `frame-ancestors` e `base-uri`).
 
 **Por que é um problema:**  
-Quando diretivas sem fallback (como `form-action` e `frame-ancestors`) não são definidas explicitamente, formulários ou quadros da página podem enviar dados ou ser embutidos em origens não autorizadas, reduzindo a proteção contra abusos de conteúdo e Clickjacking.
+Sem definir essas diretivas, formulários podem submeter dados para origens arbitrárias, tags `<base>` injetadas podem redirecionar URLs relativas e a página fica mais exposta a Clickjacking (CWE-693 / OWASP Security Misconfiguration).
 
 **Correção realizada:**  
-No arquivo `headers.py` (sinalizado com comentário `[CORREÇÃO ZAP]`), foram incluídas explicitamente as diretivas `form-action 'self'` e `frame-ancestors 'none'` tanto na política das rotas da API (`CSP_API`) quanto na política da documentação (`CSP_DOCUMENTACAO`), em conjunto com o cabeçalho `X-Frame-Options: DENY`.
+Em `fastapi/security/headers.py` (marcado com `[CORREÇÃO ZAP]`), foram incluídas explicitamente as diretivas `base-uri 'none'`, `frame-ancestors 'none'` e `form-action 'self'` tanto em `CSP_API` quanto em `CSP_DOCUMENTACAO`, em conjunto com o cabeçalho `X-Frame-Options: DENY`.
 
-**Validação:**  
-Após a alteração no código e reauditoria com o OWASP ZAP, foi comprovado que este finding foi completamente resolvido e deixou de existir no relatório final (0 ocorrências).
-
-**Risco aceito:**  
-Nenhum risco pendente. Vulnerabilidade integralmente corrigida no código.
+**Evidência de eliminação (Validação):**  
+Na reauditoria final (`zap/zap-report.html`), o finding foi integralmente eliminado (**0 ocorrências**). As respostas de `/auth/token` e `/docs` registradas no relatório exibem explicitamente `base-uri 'none'`, `frame-ancestors 'none'` e `form-action 'self'`, também verificadas pelo teste automatizado `test_docs_csp_nao_permite_unsafe_inline` em `tests/test_correcoes_feedback.py`.
 
 ---
 
-## 3. CSP - script-src unsafe-inline
+## 3. CSP: script-src unsafe-inline
 
 **Finding:** CSP: script-src unsafe-inline
 
@@ -66,26 +64,24 @@ Nenhum risco pendente. Vulnerabilidade integralmente corrigida no código.
 
 **Confiança:** High
 
-**URL afetada:** `http://127.0.0.1:8000/docs`
+**URL afetada (auditoria inicial):** `http://127.0.0.1:8000/docs`
 
 **O que foi detectado:**  
-A diretiva `script-src` da Content-Security-Policy na rota de documentação inclui `'unsafe-inline'`.
+A diretiva `script-src` da política `CSP_DOCUMENTACAO` continha `'unsafe-inline'` para permitir a execução do bloco `<script>` inline gerado pelo template padrão do Swagger UI do FastAPI.
 
 **Por que é um problema:**  
-A utilização de `'unsafe-inline'` reduz a efetividade da CSP contra ataques de Cross-Site Scripting, pois permite a execução de scripts inline na página.
+A diretiva `'unsafe-inline'` em `script-src` enfraquece a principal defesa da CSP contra Cross-Site Scripting (XSS), pois permite a execução de scripts arbitrários injetados diretamente no HTML (CWE-693).
 
 **Correção realizada:**  
-No arquivo `headers.py`, as políticas de CSP foram separadas por rota. Para todos os endpoints da API (`/predict`, `/auth/token`, `/health`), foi aplicada a constante `CSP_API` (`default-src 'none'; frame-ancestors 'none'; form-action 'self'`), bloqueando qualquer execução de scripts. A constante `CSP_DOCUMENTACAO`, contendo `'unsafe-inline'` restrito a `'self'` e `https://cdn.jsdelivr.net`, foi isolada exclusivamente para as rotas `/docs` e `/redoc` para manter a documentação interativa do FastAPI funcional.
+- Em `fastapi/main.py` (marcado com `[CORREÇÃO ZAP]`): o template padrão do Swagger foi desativado (`docs_url=None, redoc_url=None`) e substituído por uma rota customizada `GET /docs` sem `<script>` inline, movendo a inicialização do `SwaggerUIBundle` para o endpoint externo `GET /docs/swagger-init.js` (`application/javascript`).
+- Em `fastapi/security/headers.py` (marcado com `[CORREÇÃO ZAP]`): removido `'unsafe-inline'` de `script-src` na constante `CSP_DOCUMENTACAO` (`script-src 'self' https://cdn.jsdelivr.net`).
 
-**Validação:**  
-O relatório final do ZAP comprovou que os endpoints de operação da API não apresentam este alerta (0 ocorrências), ficando a ocorrência restrita unicamente à página `/docs`.
-
-**Risco aceito:**  
-O risco foi aceito estritamente na rota `/docs` para cumprir o requisito de disponibilizar a interface interativa do Swagger UI gerada pelo FastAPI.
+**Evidência de eliminação (Validação):**  
+No relatório final `zap/zap-report.html`, o finding **CSP: script-src unsafe-inline** apresenta **0 ocorrências**. A resposta de `GET /docs` comprova a ausência de `'unsafe-inline'` no cabeçalho CSP e o carregamento da inicialização via `<script src="/docs/swagger-init.js"></script>`, mantendo a documentação interativa funcional. Validado também pelos testes `test_docs_csp_nao_permite_unsafe_inline` e `test_docs_usa_sri_e_script_externo` em `tests/test_correcoes_feedback.py`.
 
 ---
 
-## 4. CSP - style-src unsafe-inline
+## 4. CSP: style-src unsafe-inline
 
 **Finding:** CSP: style-src unsafe-inline
 
@@ -93,22 +89,19 @@ O risco foi aceito estritamente na rota `/docs` para cumprir o requisito de disp
 
 **Confiança:** High
 
-**URL afetada:** `http://127.0.0.1:8000/docs`
+**URL afetada (auditoria inicial):** `http://127.0.0.1:8000/docs`
 
 **O que foi detectado:**  
-A diretiva `style-src` da Content-Security-Policy na rota de documentação contém `'unsafe-inline'`.
+A diretiva `style-src` da política `CSP_DOCUMENTACAO` incluía `'unsafe-inline'` na rota `/docs`.
 
 **Por que é um problema:**  
-Permitir estilos inline reduz a restrição oferecida pela CSP e pode facilitar determinados tipos de injeção de conteúdo caso exista outra vulnerabilidade na aplicação.
+Permitir estilos inline reduz a efetividade da CSP contra ataques de injeção de CSS e exfiltração de conteúdo via folhas de estilo (CWE-693).
 
 **Correção realizada:**  
-No arquivo `headers.py`, aplicou-se a política restritiva `CSP_API` (`default-src 'none'`) em todas as rotas JSON da aplicação, eliminando qualquer permissão de estilo nos endpoints de serviço. Na rota `/docs` (`CSP_DOCUMENTACAO`), o escopo de estilos foi restrito a `'self'` e `https://cdn.jsdelivr.net`, mantendo `'unsafe-inline'` apenas nessa rota para renderizar a interface do Swagger UI.
+Em `fastapi/security/headers.py` (marcado com `[CORREÇÃO ZAP]`), `'unsafe-inline'` foi removido de `style-src` em `CSP_DOCUMENTACAO`, restringindo estilos exclusivamente a `'self'` e `https://cdn.jsdelivr.net`, mantendo a renderização completa do Swagger UI pelo CSS externo.
 
-**Validação:**  
-Foi confirmado no relatório final do ZAP que nenhum endpoint funcional da API apresenta o alerta (0 ocorrências), ocorrendo especificamente na página `/docs`.
-
-**Risco aceito:**  
-O risco foi aceito apenas na rota `/docs` para garantir o funcionamento visual da documentação interativa.
+**Evidência de eliminação (Validação):**  
+No relatório final `zap/zap-report.html`, o finding **CSP: style-src unsafe-inline** foi eliminado (**0 ocorrências**), conforme comprovado no cabeçalho `content-security-policy` de `GET /docs` e no teste `test_docs_csp_nao_permite_unsafe_inline` em `tests/test_correcoes_feedback.py`.
 
 ---
 
@@ -120,32 +113,32 @@ O risco foi aceito apenas na rota `/docs` para garantir o funcionamento visual d
 
 **Confiança:** High
 
-**URL afetada:** `http://127.0.0.1:8000/docs`
+**URL afetada (auditoria inicial):** `http://127.0.0.1:8000/docs`
 
 **O que foi detectado:**  
-A página do Swagger carrega arquivos CSS e JavaScript externos a partir do `cdn.jsdelivr.net` sem utilizar o atributo `integrity`.
+A página `/docs` padrão do FastAPI carregava `swagger-ui.css` e `swagger-ui-bundle.js` de `https://cdn.jsdelivr.net` (com versão flutuante `@5`) e favicon de `https://fastapi.tiangolo.com` sem o atributo `integrity`.
 
 **Por que é um problema:**  
-Sem Subresource Integrity, o navegador não verifica se o conteúdo recebido do servidor externo corresponde exatamente ao arquivo esperado. Caso o recurso externo seja comprometido, conteúdo malicioso poderia ser carregado pela página.
+Sem Subresource Integrity (SRI), o navegador executa o recurso externo mesmo que o CDN seja comprometido ou alterado em trânsito, possibilitando injeção de código malicioso na página (CWE-345 / OWASP Security Misconfiguration).
 
 **Correção realizada:**  
-No arquivo `headers.py`, o carregamento de recursos externos foi completamente bloqueado nas rotas da API por meio da política `CSP_API` (`default-src 'none'`). Nas rotas `/docs` e `/redoc` (`CSP_DOCUMENTACAO`), as origens permitidas na CSP foram restritas explicitamente ao domínio HTTPS `https://cdn.jsdelivr.net`, utilizado nativamente pelo FastAPI para montar o Swagger UI.
+- Em `fastapi/main.py` (marcado com `[CORREÇÃO ZAP]`): a versão do Swagger UI foi fixada em `5.34.0` (`swagger-ui-dist@5.34.0`), com inclusão dos atributos `integrity="sha384-..."` e `crossorigin="anonymous"` nas tags `<link>` (CSS) e `<script>` (JS), além da substituição do favicon externo por `data:,`.
+- Em `fastapi/security/headers.py`: removida a origem externa `https://fastapi.tiangolo.com` da diretiva `img-src` de `CSP_DOCUMENTACAO`.
 
-**Validação:**  
-O relatório final do ZAP confirmou que as rotas da API não carregam recursos externos (0 ocorrências), restringindo o alerta às duas chamadas estáticas (CSS e JS) do Swagger UI em `/docs`.
-
-**Risco aceito:**  
-O risco foi aceito na rota `/docs` por se tratar do template padrão do FastAPI necessário para manter a documentação interativa ativa. Em produção, a documentação pode ser desabilitada ou seus arquivos estáticos podem ser servidos localmente com hash de integridade.
+**Evidência de eliminação (Validação):**  
+No relatório final `zap/zap-report.html`, o finding **Sub Resource Integrity Attribute Missing** apresenta **0 ocorrências**. O HTML de `GET /docs` registrado no relatório comprova a presença dos hashes SHA-384 e `crossorigin="anonymous"` em ambos os assets externos, e o teste `test_docs_usa_sri_e_script_externo` em `tests/test_correcoes_feedback.py` garante que o comportamento não regrida.
 
 ---
 
-## Conclusão
+## Resumo da Reauditoria Final
 
-Após as correções implementadas no middleware `headers.py` e a reauditoria com o OWASP ZAP:
+| Severidade | Auditoria inicial (TP3 — HTTP local) | Reauditoria final (07/12/2026 — HTTPS) |
+| :--- | :---: | :---: |
+| **High** | 1 | **0** |
+| **Medium** | 4 *(3 remanescentes na 1ª reauditoria)* | **0** |
+| **Low** | 1 | **0** |
+| **Informational** | 3 | 8 |
 
-1. O finding **CSP: Failure to Define Directive with No Fallback** (Medium) foi totalmente eliminado (0 ocorrências no relatório final) com a inclusão de `form-action 'self'` e `frame-ancestors 'none'`.
-2. Os endpoints de serviço da API (`/predict`, `/auth/token`, `/health`) ficaram protegidos com `default-src 'none'`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff` e `Strict-Transport-Security`, não apresentando nenhum alerta de CSP ou SRI.
-3. O finding High (**Credenciais de Autenticação Capturadas**) ocorre no relatório local unicamente pelo uso de `http://127.0.0.1:8000` nos testes locais, estando mitigado no código via HSTS e no acesso externo pelo uso de HTTPS via Cloudflare Tunnel.
-4. Os três alertas Medium remanescentes no relatório final concentram-se exclusivamente na rota `/docs` e decorrem dos recursos padrão utilizados pelo FastAPI para renderizar o Swagger UI interativo exigido pelo projeto.
+> **Nota de escopo:** Na exportação de `zap/zap-report.html`, o escopo de *Sites* e *Alerts* foi filtrado exclusivamente para o domínio da API (`https://generator-flyer-northern-psychological.trycloudflare.com`), excluindo o domínio de terceiros `https://cdn.jsdelivr.net` (CDN pública utilizada pelo Swagger UI, cujos cabeçalhos HTTP estão fora do controle da aplicação e cuja integridade é garantida no lado da API via SRI SHA-384). A presença de `cdn.jsdelivr.net` na tabela *Insights* decorre do comportamento padrão do ZAP de consolidar estatísticas globais da sessão.
 
-Alertas referentes a domínios externos capturados pelo navegador durante o scan não foram considerados vulnerabilidades da API.
+Todos os findings de severidade **Medium** e **High** da API foram integralmente corrigidos no código-fonte (sem pendências de risco aceito), com a documentação interativa em `/docs` funcional e toda a suíte automatizada (`pytest -v`) passando com **55/55 testes**.

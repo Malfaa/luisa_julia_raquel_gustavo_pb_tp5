@@ -5,13 +5,20 @@ Configuração de headers de segurança HTTP e Content-Security-Policy (CSP)
 
 Correções OWASP ZAP:
 - Finding Medium (CSP: Failure to Define Directive with No Fallback):
-    Adicionada a diretiva (form-action \'self\') para restringir o envio de dados de formulários (ex.: login form do Swagger).
+    Adicionada a diretiva (form-action 'self') para restringir o envio de dados de formulários.
 
 - Finding Medium (Clickjacking / frame-ancestors):
-    Garantida a diretiva (frame-ancestors \'none\') em conjunto com o (X-Frame-Options: DENY).
+    Garantida a diretiva (frame-ancestors 'none') em conjunto com (X-Frame-Options: DENY).
 
-- Finding High (Credenciais de Autenticação Capturadas):
-    Mitigado pelo uso do cabeçalho Strict-Transport-Security (HSTS) e disponibilização da API por HTTPS via Cloudflare Tunnel em ambiente acessível externamente.
+- Findings Medium (CSP: script-src unsafe-inline e style-src unsafe-inline):
+    Removido 'unsafe-inline' de CSP_DOCUMENTACAO; inicialização do Swagger movida para /docs/swagger-init.js.
+
+- Finding Medium (Sub Resource Integrity Attribute Missing):
+    Assets do Swagger em /docs fixados na versão 5.34.0 com atributos integrity (SHA-384) e crossorigin="anonymous".
+
+- Finding High (Authentication Credentials Captured):
+    Mitigado com HSTS, remoção do cabeçalho 'Authorization: Basic Og==' no Swagger UI,
+    HTTPSRedirectMiddleware configurável (EXIGIR_HTTPS=true) e execução sob HTTPS/TLS.
 """
 
 
@@ -22,25 +29,26 @@ ROTAS_DOCUMENTACAO = ("/docs", "/redoc")
 # CSP para as respostas da API (JSON): nada pode ser carregado nem embutido.
 # [CORREÇÃO ZAP]: Nos endpoints JSON da API, bloqueia totalmente scripts/estilos inline
 # e recursos externos sem SRI (mitigando CSP unsafe-inline e Sub Resource Integrity Missing).
-CSP_API = "default-src 'none'; frame-ancestors 'none'; form-action 'self'"
+CSP_API = (
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+)
 
-# CSP das rotas de documentação: libera apenas o CDN usado pelo Swagger/ReDoc.
-# [CORREÇÃO ZAP]: adicionada a diretiva 'form-action \'self\'' para cobrir diretivas sem fallback em default-src.
+# [CORREÇÃO ZAP]: removidos 'unsafe-inline' de script-src e style-src;
+# incluídas diretivas sem fallback (base-uri, frame-ancestors e form-action).
 CSP_DOCUMENTACAO = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-    "img-src 'self' data: https://fastapi.tiangolo.com; "
+    "base-uri 'none'; "
+    "script-src 'self' https://cdn.jsdelivr.net; "
+    "style-src 'self' https://cdn.jsdelivr.net; "
+    "img-src 'self' data:; "
     "worker-src 'self' blob:; "
     "frame-ancestors 'none'; "
-    "form-action 'self'; "
+    "form-action 'self'"
 )
 
 HEADERS_SEGURANCA = {
     # [CORREÇÃO ZAP]: Transporte seguro / HSTS
-    # Força HTTPS por 1 ano em navegadores que já acessaram a API por HTTPS.
     "Strict-Transport-Security": "max-age=31536000; includeSubDomains; preload",
-    # Impede que a API seja carregada dentro de iframe (clickjacking).
     # [CORREÇÃO ZAP]: Anti-Clickjacking
     "X-Frame-Options": "DENY",
     # Impede o navegador de "adivinhar" o tipo do conteúdo (MIME sniffing).
