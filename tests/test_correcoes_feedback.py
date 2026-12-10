@@ -128,3 +128,87 @@ def test_preflight_de_origem_nao_permitida_continua_recusado(client):
 
     assert resposta.status_code == 400
     assert "access-control-allow-origin" not in resposta.headers
+
+
+# --- Correções TP5: exposição de owner_id (OBS-01) e rate limiting (RATE-01) ---
+
+
+def test_get_prediction_nao_expoe_owner_id(client, obter_headers):
+    headers = obter_headers("jose", "1234")
+    criada = client.post(
+        "/predict",
+        json={"message": "Preciso de reembolso"},
+        headers=headers,
+    )
+    assert criada.status_code == 200
+    prediction_id = criada.json()["id"]
+
+    resposta = client.get(f"/predict/{prediction_id}", headers=headers)
+
+    assert resposta.status_code == 200
+    dados = resposta.json()
+    assert "owner_id" not in dados
+    assert set(dados.keys()) == {"id", "text", "intent"}
+    assert dados["id"] == prediction_id
+    assert dados["text"] == "Preciso de reembolso"
+
+
+def test_rate_limit_health(client):
+    for _ in range(60):
+        assert client.get("/health").status_code == 200
+
+    assert client.get("/health").status_code == 429
+
+
+def test_rate_limit_predict_post(client, obter_headers):
+    headers = obter_headers("jose", "1234")
+    for _ in range(30):
+        resposta = client.post(
+            "/predict",
+            json={"message": "Teste de limite"},
+            headers=headers,
+        )
+        assert resposta.status_code == 200
+
+    bloqueada = client.post(
+        "/predict",
+        json={"message": "Teste de limite"},
+        headers=headers,
+    )
+    assert bloqueada.status_code == 429
+
+
+def test_rate_limit_predict_get(client, obter_headers):
+    headers = obter_headers("jose", "1234")
+    criada = client.post(
+        "/predict",
+        json={"message": "Consulta com limite"},
+        headers=headers,
+    )
+    assert criada.status_code == 200
+    prediction_id = criada.json()["id"]
+
+    for _ in range(30):
+        assert (
+            client.get(f"/predict/{prediction_id}", headers=headers).status_code == 200
+        )
+
+    assert client.get(f"/predict/{prediction_id}", headers=headers).status_code == 429
+
+
+def test_rate_limit_classify(client, obter_headers):
+    headers = obter_headers("jose", "1234")
+    for _ in range(30):
+        resposta = client.post(
+            "/classify",
+            json={"message": "Preciso de suporte tecnico"},
+            headers=headers,
+        )
+        assert resposta.status_code == 200
+
+    bloqueada = client.post(
+        "/classify",
+        json={"message": "Preciso de suporte tecnico"},
+        headers=headers,
+    )
+    assert bloqueada.status_code == 429

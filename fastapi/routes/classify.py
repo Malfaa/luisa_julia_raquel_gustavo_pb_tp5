@@ -4,8 +4,9 @@ import joblib
 from models.database_models import User
 from models.schemas import ClassifyRequest, ClassifyResponse
 from security.dependencies import get_current_user
+from security.rate_limit import LIMITE_CLASSIFICACAO, limiter
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 classify_router = APIRouter(tags=["Classificação"])
 
@@ -23,10 +24,15 @@ modelo = joblib.load(PASTA_MODELOS / "melhor_classificador.joblib")
     responses={
         200: {"description": "Intenção prevista e probabilidade"},
         401: {"description": "Token JWT ausente, inválido ou expirado"},
-        422: {"description": "Corpo inválido (campo faltando, extra ou mensagem vazia)"},
+        422: {
+            "description": "Corpo inválido (campo faltando, extra ou mensagem vazia)"
+        },
+        429: {"description": "Limite de requisições excedido"},
     },
 )
+@limiter.limit(LIMITE_CLASSIFICACAO)
 def classify(
+    request: Request,
     data: ClassifyRequest,
     usuario: User = Depends(get_current_user),
 ):

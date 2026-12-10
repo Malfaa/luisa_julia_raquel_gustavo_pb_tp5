@@ -1,10 +1,11 @@
 from database import get_session
 from models.database_models import Prediction, User
-from models.schemas import PredictRequest, PredictResponse
+from models.schemas import PredictionDetailResponse, PredictRequest, PredictResponse
 from security.dependencies import get_current_user
+from security.rate_limit import LIMITE_PREDICAO, limiter
 from sqlmodel import Session, select
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 
 predict_router = APIRouter(tags=["Predição"])
 
@@ -16,9 +17,12 @@ predict_router = APIRouter(tags=["Predição"])
     responses={
         200: {"description": "Intenção classificada e registrada com sucesso"},
         401: {"description": "Token JWT ausente, inválido ou expirado"},
+        429: {"description": "Limite de requisições excedido"},
     },
 )
+@limiter.limit(LIMITE_PREDICAO)
 def predict(
+    request: Request,
     data: PredictRequest,
     usuario: User = Depends(get_current_user),
     session: Session = Depends(get_session),
@@ -49,14 +53,18 @@ def predict(
 
 @predict_router.get(
     "/predict/{prediction_id}",
+    response_model=PredictionDetailResponse,
     summary="Consulta uma predição pelo ID",
     responses={
         200: {"description": "Predição encontrada e retornada com sucesso"},
         401: {"description": "Token JWT ausente, inválido ou expirado"},
         404: {"description": "Predição não encontrada ou pertencente a outro usuário"},
+        429: {"description": "Limite de requisições excedido"},
     },
 )
+@limiter.limit(LIMITE_PREDICAO)
 def get_prediction(
+    request: Request,
     prediction_id: int,
     usuario: User = Depends(get_current_user),
     session: Session = Depends(get_session),
