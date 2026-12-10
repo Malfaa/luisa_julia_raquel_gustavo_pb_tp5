@@ -4,11 +4,14 @@ import sys
 from pathlib import Path
 
 import pytest
-from fastapi.testclient import TestClient
 from sqlmodel import Session, create_engine
 
+from fastapi.testclient import TestClient
+
 # chave só para os testes: a API recusa subir sem CHAVE_SECRETA
-os.environ.setdefault("CHAVE_SECRETA", "chave-somente-para-testes-automatizados-0123456789")
+os.environ.setdefault(
+    "CHAVE_SECRETA", "chave-somente-para-testes-automatizados-0123456789"
+)
 
 # permite importar o código da pasta fastapi/
 FASTAPI_DIR = Path(__file__).resolve().parents[1] / "fastapi"
@@ -21,8 +24,9 @@ from security.rate_limit import limiter  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def resetar_rate_limit():
-    # o limite de /auth/token é 10 por minuto e o contador fica em memória;
-    # sem o reset, logins de outros testes causariam 429
+    # os contadores de rate limit ficam em memória (10/min em /auth/token,
+    # 30/min em /predict e /classify, 60/min em /health); sem o reset,
+    # requisições acumuladas entre testes causariam HTTP 429
     limiter.reset()
     yield
     limiter.reset()

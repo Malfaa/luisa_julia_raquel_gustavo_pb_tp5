@@ -2,9 +2,7 @@
 
 
 def test_login_com_credenciais_validas(client):
-    resposta = client.post(
-        "/auth/token", data={"username": "jose", "password": "1234"}
-    )
+    resposta = client.post("/auth/token", data={"username": "jose", "password": "1234"})
 
     assert resposta.status_code == 200
     corpo = resposta.json()
@@ -57,7 +55,9 @@ def test_dono_acessa_a_propria_predicao(client, obter_headers):
     assert resposta.status_code == 200
     corpo = resposta.json()
     assert corpo["id"] == 3
-    assert corpo["owner_id"] == 2
+    assert "owner_id" not in corpo
+    assert "text" in corpo
+    assert "intent" in corpo
 
 
 def test_acesso_recurso_de_outro_usuario(client, obter_headers):
@@ -86,9 +86,7 @@ def test_bola_em_predicao_recem_criada(client, obter_headers):
     assert client.get(f"/predict/{id_criada}", headers=headers_jose).status_code == 200
 
 
-def test_predicao_inexistente_responde_igual_a_de_outro_usuario(
-    client, obter_headers
-):
+def test_predicao_inexistente_responde_igual_a_de_outro_usuario(client, obter_headers):
     headers_jose = obter_headers("jose", "1234")
 
     de_outro_usuario = client.get("/predict/1", headers=headers_jose)
@@ -116,9 +114,7 @@ def test_campo_extra_no_body(client, obter_headers):
 
 
 def test_body_sem_campo_obrigatorio(client, obter_headers):
-    resposta = client.post(
-        "/predict", headers=obter_headers("admin", "admin"), json={}
-    )
+    resposta = client.post("/predict", headers=obter_headers("admin", "admin"), json={})
 
     assert resposta.status_code == 422
     erro = resposta.json()["detail"][0]
@@ -167,9 +163,7 @@ def test_rate_limit_bloqueia_ate_credenciais_validas(client):
     for _ in range(10):
         client.post("/auth/token", data={"username": "jose", "password": "x"})
 
-    resposta = client.post(
-        "/auth/token", data={"username": "jose", "password": "1234"}
-    )
+    resposta = client.post("/auth/token", data={"username": "jose", "password": "1234"})
 
     assert resposta.status_code == 429
     assert "access_token" not in resposta.json()
