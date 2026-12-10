@@ -212,3 +212,35 @@ def test_rate_limit_classify(client, obter_headers):
         headers=headers,
     )
     assert bloqueada.status_code == 429
+# --- TP3/Q5 (OWASP ZAP): CSP sem unsafe-inline e SRI em /docs ---------------
+
+
+def test_docs_csp_nao_permite_unsafe_inline(client):
+    resposta = client.get("/docs")
+
+    assert resposta.status_code == 200
+    csp = resposta.headers["content-security-policy"]
+    assert "'unsafe-inline'" not in csp
+    assert "base-uri 'none'" in csp
+    assert "frame-ancestors 'none'" in csp
+    assert "form-action 'self'" in csp
+
+
+def test_docs_usa_sri_e_script_externo(client):
+    resposta = client.get("/docs")
+
+    assert resposta.status_code == 200
+    html = resposta.text
+    assert 'integrity="sha384-' in html
+    assert 'crossorigin="anonymous"' in html
+    assert 'src="/docs/swagger-init.js"' in html
+    assert "<script>" not in html
+
+
+def test_docs_swagger_init_js_disponivel_e_remove_basic_auth(client):
+    resposta = client.get("/docs/swagger-init.js")
+
+    assert resposta.status_code == 200
+    assert "javascript" in resposta.headers["content-type"]
+    assert "SwaggerUIBundle" in resposta.text
+    assert "requestInterceptor" in resposta.text
